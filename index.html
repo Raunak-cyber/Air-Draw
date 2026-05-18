@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Air Drawing App</title>
+    
+    <!-- MediaPipe and Camera Utils CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #121212;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        #app-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 0 30px rgba(0, 255, 200, 0.2);
+            background: #000;
+        }
+
+        /* Mirror the video and canvas for intuitive drawing */
+        video, #drawing-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 800px;
+            height: 600px;
+            transform: scaleX(-1);
+        }
+
+        video {
+            opacity: 0.25; /* Keeps webcam subtle in the dark background */
+            object-fit: cover;
+            pointer-events: none;
+        }
+
+        #drawing-canvas {
+            z-index: 10;
+            background: transparent;
+        }
+
+        /* UI Control Panel */
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 20;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            background: rgba(30, 30, 30, 0.85);
+            padding: 12px 25px;
+            border-radius: 50px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 35px;
+            height: 35px;
+            border-radius: 50%;
+            cursor: pointer;
+            background: transparent;
+        }
+
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+
+        input[type="color"]::-webkit-color-swatch {
+            border: 2px solid #fff;
+            border-radius: 50%;
+            box-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100px;
+            background: #444;
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #00ffca;
+            cursor: pointer;
+            box-shadow: 0 0 8px #00ffca;
+            transition: transform 0.1s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        /* Status Indicator Overlay */
+        #status-overlay {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 20;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            border: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #666;
+        }
+
+        /* Loading Screen */
+        #loading {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: #121212;
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.5s ease;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #333;
+            border-top: 5px solid #00ffca;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-container">
+        <!-- Loading Shield -->
+        <div id="loading">
+            <div class="spinner"></div>
+            <div>Loading AI Hand Tracking Models...</div>
+        </div>
+
+        <!-- State Status Display -->
+        <div id="status-overlay">
+            <div class="status-dot" id="status-dot"></div>
+            <span id="status-text">CALIBRATING...</span>
+        </div>
+
+        <!-- Video & Canvas Layer -->
+        <video id="webcam" autoplay playsinline></video>
+        <canvas id="drawing-canvas" width="800" height="600"></canvas>
+
+        <!-- Dynamic UI Panel -->
+        <div id="controls">
+            <div class="control-group">
+                <label for="colorPicker">Color</label>
+                <input type="color" id="colorPicker" value="#00ffff">
+            </div>
+            <div class="control-group">
+                <label for="brushSize">Size</label>
+                <input type="range" id="brushSize" min="2" max="30" value="10">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('drawing-canvas');
+        const ctx = canvasElement.getContext('2d');
+        const loadingScreen = document.getElementById('loading');
+        const statusText = document.getElementById('status-text');
+        const statusDot = document.getElementById('status-dot');
+        
+        // Settings elements
+        const colorPicker = document.getElementById('colorPicker');
+        const brushSizeSlider = document.getElementById('brushSize');
+
+        // Drawing state tracking
+        let lastX = null;
+        let lastY = null;
+
+        // Configure Canvas for high-quality neon glows
+        function setupCanvasGlow() {
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+        }
+        setupCanvasGlow();
+
+        // Distance formula helper to check gesture postures
+        function getDistance(p1, p2) {
+            return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+        }
+
+        function onResults(results) {
+            // Dismiss loading screen once hand tracking begins receiving frames
+            if (loadingScreen.style.opacity !== '0') {
+                loadingScreen.style.opacity = '0';
+                setTimeout(() => loadingScreen.style.display = 'none', 500);
+            }
+
+            // Fallback status if no hand is on screen
+            if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+                statusText.innerText = "NO HAND DETECTED";
+                statusDot.style.backgroundColor = "#666";
+                statusDot.style.boxShadow = "none";
+                lastX = null; 
+                lastY = null;
+                return;
+            }
+
+            const landmarks = results.multiHandLandmarks[0];
+
+            // 1. Landmark pointers for calculations
+            const wrist = landmarks[0];
+            const indexTip = landmarks[8];
+            const indexPip = landmarks[6]; // Second knuckle down
+            const middleTip = landmarks[12];
+            const ringTip = landmarks[16];
+            const pinkyTip = landmarks[20];
+
+            // 2. Gesture Detection Calculations
+            // Check if fingers are extended relative to the wrist distance baseline
+            const baseReference = getDistance(wrist, indexPip);
+            
+            const isIndexExtended = getDistance(indexTip, wrist) > baseReference;
+            const isMiddleExtended = getDistance(middleTip, wrist) > baseReference;
+            const isRingExtended = getDistance(ringTip, wrist) > baseReference;
+            const isPinkyExtended = getDistance(pinkyTip, wrist) > baseReference;
+
+            // Mapping pixel coordinate spaces
+            const currentX = indexTip.x * canvasElement.width;
+            const currentY = indexTip.y * canvasElement.height;
+
+            // 3. Finite State Machine rules based on inputs
+            if (isIndexExtended && !isMiddleExtended && !isRingExtended && !isPinkyExtended) {
+                // STATE 1: ONLY INDEX FINGER OUT -> DRAW MODE
+                statusText.innerText = "DRAWING";
+                statusText.style.color = "#00ffca";
+                statusDot.style.backgroundColor = "#00ffca";
+                statusDot.style.boxShadow = "0 0 10px #00ffca";
+
+                if (lastX !== null && lastY !== null) {
+                    ctx.beginPath();
+                    ctx.moveTo(lastX, lastY);
+                    ctx.lineTo(currentX, currentY);
+                    
+                    // Apply interactive values
+                    const activeColor = colorPicker.value;
+                    const thickness = brushSizeSlider.value;
+
+                    // Apply multi-layered neon glow stroke effect
+                    ctx.shadowColor = activeColor;
+                    ctx.shadowBlur = thickness * 1.5; 
+                    ctx.strokeStyle = activeColor;
+                    ctx.lineWidth = thickness;
+                    ctx.stroke();
+                    
+                    // Extra sharp inner core layer for realism
+                    ctx.shadowBlur = 0;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = thickness * 0.25;
+                    ctx.stroke();
+                }
+                lastX = currentX;
+                lastY = currentY;
+
+            } else if (isIndexExtended && isMiddleExtended && isRingExtended && isPinkyExtended) {
+                // STATE 2: FULL OPEN PALM -> ERASE MODE
+                statusText.innerText = "ERASING";
+                statusText.style.color = "#ff3366";
+                statusDot.style.backgroundColor = "#ff3366";
+                statusDot.style.boxShadow = "0 0 10px #ff3366";
+
+                // We track eraser location based on index positions 
+                if (lastX !== null && lastY !== null) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'destination-out'; // This cuts holes / erases pixels cleanly
+                    ctx.beginPath();
+                    ctx.moveTo(lastX, lastY);
+                    ctx.lineTo(currentX, currentY);
+                    ctx.lineWidth = brushSizeSlider.value * 4; // Eraser path scaled broader
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                    ctx.restore();
+                }
+                lastX = currentX;
+                lastY = currentY;
+
+            } else if (!isIndexExtended && !isMiddleExtended && !isRingExtended && !isPinkyExtended) {
+                // STATE 3: CLOSED FIST -> PAUSED STATE
+                statusText.innerText = "PAUSED";
+                statusText.style.color = "#ffcc00";
+                statusDot.style.backgroundColor = "#ffcc00";
+                statusDot.style.boxShadow = "0 0 10px #ffcc00";
+                
+                // Break drawing path arrays
+                lastX = null;
+                lastY = null;
+            } else {
+                // Catch-all state for unmapped hand shapes
+                statusText.innerText = "HOLD POSITION";
+                statusText.style.color = "#aaa";
+                statusDot.style.backgroundColor = "#aaa";
+                statusDot.style.boxShadow = "none";
+                lastX = null;
+                lastY = null;
+            }
+        }
+
+        // Initialize MediaPipe Hands pipeline
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.75, // Elevated values to minimize twitch glitches
+            minTrackingConfidence: 0.75
+        });
+
+        hands.onResults(onResults);
+
+        // Tie local webcam device element to MediaPipe Loop Pipeline
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 800,
+            height: 600
+        });
+        
+        camera.start().catch(err => {
+            alert("Webcam error! Please ensure camera permissions are allowed.");
+            console.error(err);
+        });
+    </script>
+</body>
+</html>
